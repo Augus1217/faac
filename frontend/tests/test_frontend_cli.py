@@ -1078,6 +1078,16 @@ def run_all(t, d):
         check(r1.returncode == r2.returncode == r3.returncode == 0 and read(os.path.join(d, "big1.mp4")) == read(os.path.join(d, "big2.mp4")),
               "video access unit over 64 KB demuxes and re-muxes identically")
         check(b"\x55" * 300000 in read(os.path.join(d, "bigd.264")), "demuxed video carries the whole large frame")
+        # a NAL unit length that wraps past 32 bits ends its sample; the samples after it still come out
+        wrap = bytearray(read(os.path.join(d, "vid.mp4")))
+        first = len(video_samples(wrap)[0])
+        struct.pack_into(">I", wrap, find(wrap, ("mdat",))[0], 0xFFFFFFFF)
+        open(os.path.join(d, "wrap.mp4"), "wb").write(wrap)
+        r1 = t.faam_run(["demux", "vid.mp4", "-o", "vidd.264"], d)
+        r2 = t.faam_run(["demux", "wrap.mp4", "-o", "wrap.264"], d)
+        check(r1.returncode == r2.returncode == 0 and
+              read(os.path.join(d, "wrap.264")) == read(os.path.join(d, "vidd.264"))[first:],
+              "NAL unit length past the end of its sample is not followed")
         open(os.path.join(d, "empty.264"), "wb").close()
         r = t.faam_run(["-i", "empty.264", "-o", "vid4.mp4", "--width", "320", "--height", "240"], d)
         check(r.returncode == 1 and no_output(d, "vid4.mp4"), "empty video input is an error")

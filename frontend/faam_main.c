@@ -1102,15 +1102,14 @@ static bool demux_write_sample(void *user, const faam_frame_loc *loc,
 
     if (ctx->track.track_type == FAAM_TRACK_VIDEO) {
         uint32_t pos = 0;
-        while (pos + 4 <= frame_bytes) {
+        while (frame_bytes - pos >= 4) {
             uint32_t nal_len = ((uint32_t)frame[pos] << 24) | ((uint32_t)frame[pos + 1] << 16) |
                                ((uint32_t)frame[pos + 2] << 8) | (uint32_t)frame[pos + 3];
             pos += 4;
-            if (pos + nal_len <= frame_bytes) {
-                ctx->write_failed |= fwrite(annexb_sc, 1, 4, ctx->output) != 4;
-                ctx->write_failed |= fwrite(frame + pos, 1, nal_len, ctx->output) != nal_len;
-                pos += nal_len;
-            } else break;
+            if (nal_len > frame_bytes - pos) break; /* pos + nal_len could wrap */
+            ctx->write_failed |= fwrite(annexb_sc, 1, 4, ctx->output) != 4;
+            ctx->write_failed |= fwrite(frame + pos, 1, nal_len, ctx->output) != nal_len;
+            pos += nal_len;
         }
     } else {
         if (ctx->adts_output && ctx->track.codec_id == FAAM_CODEC_AAC) {
