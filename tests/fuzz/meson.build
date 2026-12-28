@@ -90,6 +90,8 @@ harnesses = [
      'max_len': 4096},
     {'name': 'frontend_adts_header', 'libs': [], 'when': frontend_enabled,
      'srcs': ['../../frontend/adts.c'], 'inc': fe_inc, 'args': fe_args},
+    {'name': 'frontend_avcc', 'libs': [], 'when': frontend_enabled,
+     'srcs': ['../../frontend/annexb.c'], 'inc': fe_inc, 'args': fe_args},
     {'name': 'faar_resampler', 'libs': ['faar'],
      'inc': ['../../libfaar'], 'args': libfaar_args},
 ]

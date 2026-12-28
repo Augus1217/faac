@@ -19,7 +19,7 @@ encoder_usac = len(sys.argv) > 5 and sys.argv[5] == 'true'
 
 names = ['faad_adts', 'faad_elements', 'faad_raw960', 'faac_encode', 'faac_faad_pce', 'faac_faad_usac',
          'faam_demux', 'faam_tags', 'faam_roundtrip', 'faam_annexb',
-         'faad_mp4', 'frontend_wav', 'frontend_adts_header', 'faar_resampler']
+         'faad_mp4', 'frontend_wav', 'frontend_adts_header', 'frontend_avcc', 'faar_resampler']
 for n in names:
     (out / n).mkdir(parents=True, exist_ok=True)
 
@@ -54,6 +54,22 @@ def with_mvex(m4a):
     mvex = (8 + len(trex)).to_bytes(4, 'big') + b'mvex' + trex
     size = int.from_bytes(m4a[moov:moov + 4], 'big') + len(mvex)
     return m4a[:moov] + size.to_bytes(4, 'big') + m4a[moov + 4:] + mvex
+
+
+def faststart(m4a, open_ended=False):
+    """m4a with its moov first, its chunk offsets moved, and optionally an mdat of size 0."""
+    boxes, pos = {}, 0
+    while pos + 8 <= len(m4a):
+        size = int.from_bytes(m4a[pos:pos + 4], 'big')
+        boxes[m4a[pos + 4:pos + 8]] = (pos, m4a[pos:pos + size])
+        pos += size
+    ftyp, moov, (at, mdat) = boxes[b'ftyp'][1], bytearray(boxes[b'moov'][1]), boxes[b'mdat']
+    delta = len(ftyp) + len(moov) - at
+    stco = moov.index(b'stco') + 4
+    for i in range(int.from_bytes(moov[stco + 4:stco + 8], 'big')):
+        o = stco + 8 + 4 * i
+        moov[o:o + 4] = (int.from_bytes(moov[o:o + 4], 'big') + delta).to_bytes(4, 'big')
+    return ftyp + bytes(moov) + (bytes(4) + mdat[4:] if open_ended else mdat)
 
 
 def encode(tmp, name, pcm, *args, channels=None):
@@ -174,11 +190,15 @@ if faac:
         if m4a:
             for h in ('faam_demux', 'faam_roundtrip', 'faad_mp4'):
                 put(h, 'seed_m4a', m4a)
-            put('faam_tags', 'seed_m4a', b'\x00' + m4a)
+            # What the harness takes off the front: options, then the key and type of an entry.
+            entry = b'\x00\xa9cmt\x01'
+            put('faam_tags', 'seed_m4a', entry + m4a)
+            put('faam_tags', 'seed_faststart', entry + faststart(m4a))
+            put('faam_tags', 'seed_open_mdat', entry + faststart(m4a, True))
             frag = with_mvex(m4a)
             for h in ('faam_demux', 'faad_mp4'):
                 put(h, 'seed_mvex_m4a', frag)
-            put('faam_tags', 'seed_mvex_m4a', b'\x00' + frag)
+            put('faam_tags', 'seed_mvex_m4a', entry + frag)
         if m4a8:
             put('faad_mp4', 'seed_8ch_m4a', m4a8)
         if encoder_usac:
@@ -190,7 +210,7 @@ if faac:
                         tmp, 'usac.m4a', bursts(rate // 4, channels, 0.6), '--overwrite', '-R', str(rate),
                         '--profile', 'usac', '-b', str(kbps), '--cbr', channels=channels))
         if adts:
-            put('faad_adts', 'seed_adts', b'\x01' + adts)
+            put('faad_adts', 'seed_adts', b'\x01' + bytes(3) + adts)
             put('frontend_adts_header', 'seed_adts', adts[:64])
         if adts8:
             pce = Path(tmp) / 'pce'
@@ -384,6 +404,15 @@ for name, asc, start, kept in (
         config = bytes.fromhex(asc)[:-2] + tail.randbytes(2) + bytes(2)
         put('faad_raw960', 'usac_%s_%d' % (name, k), bytes([0x80, len(config)]) + config + b''.join(
             (kept + 80).to_bytes(2, 'little') + bytes.fromhex(start)[:kept] + tail.randbytes(80) for _ in range(48)))
+
+# Two NAL units, each behind its length.
+put('frontend_avcc', 'two_nals', words(5) + b'\x65\x88\x80\x10\x20' + words(2) + b'\x41\x9a')
+
+# A fragment whose samples all take the defaults, so its trun has no entries.
+put('faam_demux', 'frag_defaults', box(
+    b'moov', box(b'trak', box(b'tkhd', words(0, 0, 0, 1), bytes(68))), box(b'mvex')) + box(
+    b'moof', box(b'traf', box(b'tfhd', words(0x20010, 1, 12)), box(b'trun', words(0, 5)),
+                 box(b'trun', words(0, 5)))) + box(b'mdat', bytes(200)))
 
 # libFuzzer and the replay driver both need a non-empty directory.
 for n in names:

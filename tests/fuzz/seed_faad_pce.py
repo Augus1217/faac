@@ -29,7 +29,7 @@ def main():
         return 1
 
     # ADTS input with the harness selector: ADTS, 16-bit output, no downmix.
-    (out / "pce8_adts").write_bytes(b"\x00" + source)
+    (out / "pce8_adts").write_bytes(b"\x11" + bytes(3) + source)
 
     # RAW 960 harness: selector bit 7 means an explicit ASC follows. The ASC is
     # the 11-byte 7.1 PCE form libfaac writes, then length-prefixed access units.

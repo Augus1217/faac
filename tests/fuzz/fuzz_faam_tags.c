@@ -87,6 +87,81 @@ static int tracks_of(const faam_io *io, rw_mem_stream *s)
     return st == FAAM_OK ? (int)n : -1;
 }
 
+/* What the demuxer reads from a file, to compare across an edit. `checked` is off for damaged
+ * input whose frames lie outside the media data, as an edit may rewrite those bytes. */
+typedef struct {
+    bool checked;
+    uint32_t frames;
+    uint64_t hash;
+} media_sum;
+
+static bool in_mdat(const rw_mem_stream *s, uint64_t at, uint32_t n)
+{
+    for (size_t pos = 0; s->size - pos >= 8;) {
+        const uint8_t *p = s->buf + pos;
+        uint64_t box = ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+        bool mdat = !memcmp(p + 4, "mdat", 4);
+        if (!box && mdat) box = s->size - pos;
+        if (box < 8 || box > s->size - pos) return false;
+        if (mdat && at >= pos + 8 && at <= pos + box && n <= pos + box - at) return true;
+        pos += (size_t)box;
+    }
+    return false;
+}
+
+/* Chunk tables below moov/trak/mdia/minf/stbl. The demuxer also reads one in a misnamed box,
+ * where an edit does not look for it. */
+static uint32_t tables_in_place(const uint8_t *p, size_t len, int depth)
+{
+    static const char path[][5] = { "moov", "trak", "mdia", "minf", "stbl" };
+    uint32_t n = 0;
+    while (len >= 8) {
+        size_t box = ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+        if (box < 8 || box > len) break;
+        if (depth == 5) n += !memcmp(p + 4, "stco", 4) || !memcmp(p + 4, "co64", 4);
+        else if (!memcmp(p + 4, path[depth], 4)) n += tables_in_place(p + 8, box - 8, depth + 1);
+        p += box;
+        len -= box;
+    }
+    return n;
+}
+
+static uint32_t tables_named(const rw_mem_stream *s)
+{
+    uint32_t n = 0;
+    for (size_t i = 0; i + 4 <= s->size; i++)
+        n += !memcmp(s->buf + i, "stco", 4) || !memcmp(s->buf + i, "co64", 4);
+    return n;
+}
+
+static media_sum media_of(const faam_io *io, rw_mem_stream *s)
+{
+    media_sum m = { true, 0, 14695981039346656037u };
+    faam_demuxer *d = NULL;
+    s->pos = 0;
+    if (tables_in_place(s->buf, s->size, 0) != tables_named(s)) return (media_sum){ 0 };
+    if (faam_demuxer_open(NULL, io, &d) != FAAM_OK || !d) return (media_sum){ 0 };
+    faam_frame_loc loc = { .struct_size = sizeof(loc) };
+    while (m.checked && m.frames < 512 && faam_demuxer_next_frame_loc(d, &loc) == FAAM_OK) {
+        uint32_t got;
+        m.checked = in_mdat(s, loc.file_offset, loc.frame_bytes);
+        for (uint32_t i = 0; m.checked && i < loc.frame_bytes; i++)
+            m.hash = (m.hash ^ s->buf[loc.file_offset + i]) * 1099511628211u;
+        m.hash = (m.hash ^ loc.track_id ^ loc.frame_bytes) * 1099511628211u;
+        m.frames++;
+        if (faam_demuxer_read_frame(d, NULL, 0, &got) != FAAM_OK) break;
+    }
+    faam_demuxer_close(&d);
+    return m;
+}
+
+static void check_media(const faam_io *io, rw_mem_stream *s, media_sum before)
+{
+    if (!before.checked || !before.frames) return;
+    media_sum after = media_of(io, s);
+    if (!after.checked || after.frames != before.frames || after.hash != before.hash) abort();
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     if (size < 24) return 0;
@@ -184,10 +259,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     };
 
     int tracks = tracks_of(&io, &ms);
+    media_sum media = media_of(&io, &ms);
     ms.pos = 0;
     uint32_t update_flags = (cfg_byte & 8) ? FAAM_METADATA_UPDATE_CLEAR : 0;
     faam_status st = faam_update_metadata_stream(&io, entries, num_entries, update_flags);
     if (st == FAAM_OK && tracks > 0 && tracks_of(&io, &ms) != tracks) abort();
+    if (st == FAAM_OK) check_media(&io, &ms, media);
 
     /* Construct fuzz-derived chapters */
     faam_chapter chaps[2];
@@ -199,10 +276,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 
     ms.pos = 0;
     tracks = tracks_of(&io, &ms);
+    media = media_of(&io, &ms);
     ms.pos = 0;
     st = faam_update_chapters_stream(&io, chaps, 2, 0);
     /* Chapters add a track of their own, so only losing one is wrong. */
     if (st == FAAM_OK && tracks > 0 && tracks_of(&io, &ms) < tracks) abort();
+    if (st == FAAM_OK) check_media(&io, &ms, media);
 
     /* Reserved flags are rejected and an empty list is a no-op. */
     ms.pos = 0;

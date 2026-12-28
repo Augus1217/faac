@@ -220,6 +220,14 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         frame_count++;
     }
 
+    /* Every sample takes a byte of data or of a table, for each of the eight tracks, so a small
+     * file that yields more has claimed them for nothing. */
+    for (uint64_t n = 0; st == FAAM_OK && (st = faam_demuxer_next_frame_loc(d, &loc)) == FAAM_OK; n++) {
+        uint32_t got;
+        if (n > 8 * (uint64_t)size) abort();
+        st = faam_demuxer_read_frame(d, NULL, 0, &got);
+    }
+
     faam_demuxer_close(&d);
     return 0;
 }
