@@ -24,7 +24,7 @@
 #define FAAM_ENGINE_CANCELLED 1
 
 typedef bool (*faam_engine_demux_sample_fn)(void *user, const faam_frame_loc *loc,
-                                           const uint8_t *frame, uint32_t frame_bytes);
+                                           uint8_t *frame, uint32_t frame_bytes);
 
 /* Fragmented output to a pipe: the muxer seeks back to patch the fragment it is building, so each
  * one is held in memory until its flush. Offsets before `emitted` have gone down the pipe. Zero the

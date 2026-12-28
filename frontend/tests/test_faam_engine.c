@@ -61,7 +61,7 @@ typedef struct {
 } sample_state;
 
 static bool sample_cb(void *user, const faam_frame_loc *loc,
-                      const uint8_t *frame, uint32_t frame_bytes)
+                      uint8_t *frame, uint32_t frame_bytes)
 {
     sample_state *state = (sample_state *)user;
     assert(loc->track_id == state->track_id);

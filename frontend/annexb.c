@@ -295,3 +295,17 @@ done:
     free(s.buf);
     return status;
 }
+
+uint32_t annexb_from_sample(uint8_t *sample, uint32_t len)
+{
+    uint32_t pos = 0;
+    while (len - pos >= 4) {
+        uint8_t *p = sample + pos;
+        uint32_t nal_len = ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+        if (nal_len > len - pos - 4) break; /* pos + nal_len could wrap */
+        p[0] = p[1] = p[2] = 0;
+        p[3] = 1;
+        pos += 4 + nal_len;
+    }
+    return pos;
+}

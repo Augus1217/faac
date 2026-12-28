@@ -53,6 +53,10 @@ typedef enum {
 annexb_status annexb_split(annexb_codec codec, const uint8_t *data, size_t len,
                            annexb_sample_fn fn, void *user);
 
+/* The reverse for one sample: turns the length ahead of every NAL into a start code, in place.
+   Returns the bytes converted; a length that does not fit ends the sample there. */
+uint32_t annexb_from_sample(uint8_t *sample, uint32_t len);
+
 #ifdef __cplusplus
 }
 #endif

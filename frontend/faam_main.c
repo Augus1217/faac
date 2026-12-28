@@ -1095,22 +1095,13 @@ typedef struct {
 } demux_output_context;
 
 static bool demux_write_sample(void *user, const faam_frame_loc *loc,
-                               const uint8_t *frame, uint32_t frame_bytes)
+                               uint8_t *frame, uint32_t frame_bytes)
 {
     demux_output_context *ctx = (demux_output_context *)user;
-    static const uint8_t annexb_sc[4] = { 0x00, 0x00, 0x00, 0x01 };
 
     if (ctx->track.track_type == FAAM_TRACK_VIDEO) {
-        uint32_t pos = 0;
-        while (frame_bytes - pos >= 4) {
-            uint32_t nal_len = ((uint32_t)frame[pos] << 24) | ((uint32_t)frame[pos + 1] << 16) |
-                               ((uint32_t)frame[pos + 2] << 8) | (uint32_t)frame[pos + 3];
-            pos += 4;
-            if (nal_len > frame_bytes - pos) break; /* pos + nal_len could wrap */
-            ctx->write_failed |= fwrite(annexb_sc, 1, 4, ctx->output) != 4;
-            ctx->write_failed |= fwrite(frame + pos, 1, nal_len, ctx->output) != nal_len;
-            pos += nal_len;
-        }
+        uint32_t n = annexb_from_sample(frame, frame_bytes);
+        ctx->write_failed |= fwrite(frame, 1, n, ctx->output) != n;
     } else {
         if (ctx->adts_output && ctx->track.codec_id == FAAM_CODEC_AAC) {
             uint32_t pce_bytes = adts_pce_bytes(ctx->pce_len, ctx->frames, frame, frame_bytes);
