@@ -532,6 +532,19 @@ static void parse_boxes_recursive(const uint8_t *buf, long offset, long end, str
     }
 }
 
+/* The stsc entry in force, while the chunk number only grows. */
+typedef struct {
+    const uint8_t *entry;
+    uint32_t left;       /* entries from this one on */
+} stsc_cursor;
+
+static uint32_t samples_in_chunk(stsc_cursor *sc, uint32_t chunk_num)
+{
+    if (!sc->left) return 0;
+    for (; sc->left > 1 && chunk_num >= read_u32_be(sc->entry + 12); sc->entry += 12) sc->left--;
+    return read_u32_be(sc->entry + 4);
+}
+
 /* Payload range of the first child `name` inside [*start, *end); both are narrowed to it. */
 static bool child_box(const uint8_t *buf, long *start, long *end, const char name[4])
 {
@@ -640,10 +653,9 @@ static void read_text_chapters(faam_demuxer *d, const uint8_t *buf, long moov_si
         uint32_t got = 0, run_left = n_stts ? read_u32_be(stts) : 0, run = 0;
         uint64_t ticks = 0;
         bool ok = true;
+        stsc_cursor sc = { stsc, n_stsc };
         for (uint32_t c = 0; ok && c < n_chunks && got < want; c++) {
-            uint32_t per_chunk = 0;
-            for (uint32_t e = 0; e < n_stsc && c + 1 >= read_u32_be(stsc + (size_t)e * 12); e++)
-                per_chunk = read_u32_be(stsc + (size_t)e * 12 + 4);
+            uint32_t per_chunk = samples_in_chunk(&sc, c + 1);
             uint64_t off = wide ? read_u64_be(stco + (size_t)c * 8) : read_u32_be(stco + (size_t)c * 4);
             for (uint32_t i = 0; ok && i < per_chunk && got < want; i++) {
                 uint32_t sz = fixed ? fixed : read_u32_be(stsz + (size_t)got * 4);
@@ -712,12 +724,9 @@ static faam_status faam_parse_stream(struct faam_demuxer *d, const uint8_t *buf,
         /* stsz can claim billions of fixed-size samples; only as many as the
          * chunk tables place in the file are real, so size the index by those. */
         uint64_t placed = 0;
-        for (uint32_t c = 0; tb->stco[t] && tb->stsc[t] && c < tb->num_stco[t] && placed < n_samples; c++) {
-            uint32_t per_chunk = read_u32_be(tb->stsc[t] + 4);
-            for (uint32_t e = 0; e < tb->num_stsc[t] && c + 1 >= read_u32_be(tb->stsc[t] + (uint64_t)e * 12); e++)
-                per_chunk = read_u32_be(tb->stsc[t] + (uint64_t)e * 12 + 4);
-            placed += per_chunk;
-        }
+        stsc_cursor sc = { tb->stsc[t], tb->num_stsc[t] };
+        for (uint32_t c = 0; tb->stco[t] && tb->stsc[t] && c < tb->num_stco[t] && placed < n_samples; c++)
+            placed += samples_in_chunk(&sc, c + 1);
         if (placed < n_samples) n_samples = (uint32_t)placed;
         /* Equal-sized samples also have to fit in the file, however many the chunk tables
          * claim. The moov is no bound: fixed sizes are what keeps it small, so measure the
@@ -747,20 +756,14 @@ static faam_status faam_parse_stream(struct faam_demuxer *d, const uint8_t *buf,
 
         if (tb->stco[t] && tb->num_stco[t] > 0 && tb->stsc[t] && tb->num_stsc[t] > 0) {
             uint32_t sample_idx = 0;
+            sc = (stsc_cursor){ tb->stsc[t], tb->num_stsc[t] };
             for (uint32_t chunk_idx = 0; chunk_idx < tb->num_stco[t]; chunk_idx++) {
-                uint32_t chunk_num = chunk_idx + 1;
                 uint64_t chunk_offset = tb->co64[t] ? read_u64_be(tb->stco[t] + (uint64_t)chunk_idx * 8)
                     : read_u32_be(tb->stco[t] + (uint64_t)chunk_idx * 4);
 
-                uint32_t samples_in_chunk = read_u32_be(tb->stsc[t] + 4);
-                for (uint32_t e = 0; e < tb->num_stsc[t]; e++) {
-                    if (chunk_num >= read_u32_be(tb->stsc[t] + (uint64_t)e * 12)) {
-                        samples_in_chunk = read_u32_be(tb->stsc[t] + (uint64_t)e * 12 + 4);
-                    } else break;
-                }
-
+                uint32_t per_chunk = samples_in_chunk(&sc, chunk_idx + 1);
                 uint64_t sample_offset_in_chunk = 0;
-                for (uint32_t s = 0; s < samples_in_chunk && sample_idx < n_samples; s++) {
+                for (uint32_t s = 0; s < per_chunk && sample_idx < n_samples; s++) {
                     uint32_t size = (tb->fixed_size[t] != 0) ? tb->fixed_size[t] : (tb->stsz[t] ? read_u32_be(tb->stsz[t] + (uint64_t)sample_idx * 4) : 0);
 
                     uint32_t duration = (tr->info.track_type == FAAM_TRACK_AUDIO) ? 1024 : 3000;

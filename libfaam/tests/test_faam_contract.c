@@ -1586,6 +1586,32 @@ static void test_claimed_fragment_samples_bounded(void) {
 }
 #endif
 
+/* Every chunk looks up its samples in stsc. Starting over for each one took minutes for these 4 MB,
+ * so the time limit of the test is what catches it. All entries start at chunk 1: the last counts. */
+static void test_chunk_lookup_is_linear(void) {
+    enum { ENTRIES = 1 << 18, CHUNKS = 1 << 18, STSC = 16 + 12 * ENTRIES, STCO = 16 + 4 * CHUNKS };
+    const uint32_t len = 60 + STSC + STCO, box[][2] = {
+        { 0, len }, { 8, len - 8 }, { 16, len - 16 }, { 24, len - 24 }, { 32, len - 32 },
+        { 40, 20 }, { 60, STSC }, { 60 + STSC, STCO },
+    };
+    memfile f = { .buf = (uint8_t *)calloc(1, len), .len = len, .cap = len };
+    CHECK(f.buf);
+    name_boxes(f.buf, box, "moovtrakmdiaminfstblstszstscstco", 8);
+    put32(f.buf + 52, 1);          /* stsz: every sample one byte */
+    put32(f.buf + 56, CHUNKS);
+    put32(f.buf + 72, ENTRIES);
+    for (uint32_t i = 0; i < ENTRIES; i++) put32(f.buf + 76 + 12 * i, 1);
+    put32(f.buf + 60 + STSC - 8, 1);
+    put32(f.buf + 72 + STSC, CHUNKS);
+
+    faam_demuxer *d = open_mem(&f, 0);
+    faam_track_info ti = { .struct_size = sizeof(ti) };
+    CHECK(faam_demuxer_get_track_info(d, 0, &ti) == FAAM_OK);
+    CHECK(ti.total_frames == CHUNKS);
+    faam_demuxer_close(&d);
+    free(f.buf);
+}
+
 
 /* The callbacks report a signed 32-bit count, so a request above INT32_MAX is refused before any
  * I/O: for a UINT32_MAX frame the (int32_t) cast of the request is -1, which a failing write
@@ -2275,6 +2301,7 @@ int main(void) {
 #if FAAM_MUXER_FRAGMENTED
     test_claimed_fragment_samples_bounded();
 #endif
+    test_chunk_lookup_is_linear();
     test_request_size_limit();
     printf("libfaam contract tests passed.\n");
     return 0;
