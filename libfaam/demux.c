@@ -893,6 +893,16 @@ static bool parse_traf(faam_demuxer *d, const uint8_t *b, uint32_t n, uint64_t m
             }
             uint32_t entry = 4 * (((flags >> 8) & 1) + ((flags >> 9) & 1) + ((flags >> 10) & 1) + ((flags >> 11) & 1));
             if (count > TRUN_MAX_SAMPLES || (entry && count > (pn - q) / entry)) return false;
+            /* Samples without an entry cost the moof nothing, so a few bytes could claim millions
+             * of them. As in the moov, they have to fit in the file; an empty one counts as a byte. */
+            if (!entry) {
+                d->frag_bytes += (uint64_t)count * (def_size ? def_size : 1);
+                if (d->frag_bytes > d->stream_end) {
+                    d->stream_end = moof_pos + 8;
+                    if (faam_io_find_end(&d->io, &d->stream_end) != FAAM_OK) { d->error = FAAM_ERR_IO_READ; return false; }
+                }
+                if (d->frag_bytes > d->stream_end) return false;
+            }
             if (!reserve_samples(d, tr, tr->total_frames + count)) return false;
             for (uint32_t i = 0; i < count; i++) {
                 uint32_t duration = def_duration, sz = def_size, sflags = i == 0 ? first_flags : def_flags;

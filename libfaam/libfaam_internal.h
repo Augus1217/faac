@@ -142,6 +142,8 @@ struct faam_demuxer {
     bool frag_done;
     uint64_t frag_pos;       /* next top-level box to scan for a moof */
     uint64_t mehd_duration;  /* movie timescale; 0 when the writer never finalized */
+    uint64_t frag_bytes;     /* claimed so far by samples that have no trun entry */
+    uint64_t stream_end;     /* once measured to check frag_bytes */
     faam_trex trex[FAAM_MAX_TRACKS];
     uint32_t num_trex;
 };

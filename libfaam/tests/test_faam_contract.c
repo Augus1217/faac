@@ -1537,6 +1537,55 @@ static void test_claimed_samples_bounded(void) {
     free(f.buf);
 }
 
+/* Sizes and names a run of boxes; a box that holds the next one ends with it. */
+static void name_boxes(uint8_t *data, const uint32_t (*box)[2], const char *names, unsigned n) {
+    for (unsigned i = 0; i < n; i++) {
+        put32(data + box[i][0], box[i][1]);
+        memcpy(data + box[i][0] + 4, names + 4 * i, 4);
+    }
+}
+
+#if FAAM_MUXER_FRAGMENTED
+/* Frames of a file whose fragment has `truns` runs of `count` samples without entries. */
+static uint32_t frames_without_entries(uint32_t truns, uint32_t count, uint32_t size) {
+    uint8_t data[264] = {0};
+    const uint32_t runs = 16 * truns, box[][2] = {
+        { 0, 116 }, { 8, 100 }, { 16, 92 }, { 108, 8 },
+        { 116, 36 + runs }, { 124, 28 + runs }, { 132, 20 }, { 152 + runs, sizeof(data) - 152 - runs },
+    };
+    name_boxes(data, box, "moovtraktkhdmvexmooftraftfhdmdat", 8);
+    put32(data + 36, 1);           /* tkhd track id */
+    put32(data + 140, 0x20010);    /* tfhd: base is the moof, default sample size */
+    put32(data + 144, 1);
+    put32(data + 148, size);
+    for (uint32_t i = 0; i < truns; i++) {
+        put32(data + 152 + 16 * i, 16);
+        memcpy(data + 156 + 16 * i, "trun", 4);
+        put32(data + 164 + 16 * i, count);
+    }
+    memfile f = { .buf = data, .len = sizeof(data), .cap = sizeof(data) };
+    faam_demuxer *d = open_mem(&f, 0);
+    faam_frame_loc loc = { .struct_size = sizeof(loc) };
+    uint32_t frames = 0, skipped;
+    while (faam_demuxer_next_frame_loc(d, &loc) == FAAM_OK) {
+        CHECK(loc.frame_bytes == size);
+        CHECK(faam_demuxer_read_frame(d, NULL, 0, &skipped) == FAAM_OK);
+        frames++;
+    }
+    faam_demuxer_close(&d);
+    return frames;
+}
+
+/* A trun without entries claims up to a million samples in 16 bytes. They have to fit in the
+ * file as well, and empty samples must not get around that. */
+static void test_claimed_fragment_samples_bounded(void) {
+    CHECK(frames_without_entries(2, 5, 12) == 10);
+    CHECK(frames_without_entries(2, 5, 0) == 10);
+    CHECK(frames_without_entries(4, 1 << 20, 0) == 0);
+    CHECK(frames_without_entries(4, 1 << 20, 1) == 0);
+}
+#endif
+
 
 /* The callbacks report a signed 32-bit count, so a request above INT32_MAX is refused before any
  * I/O: for a UINT32_MAX frame the (int32_t) cast of the request is -1, which a failing write
@@ -2223,6 +2272,9 @@ int main(void) {
     test_duplicate_track_id();
     test_fixed_size_samples_beyond_moov();
     test_claimed_samples_bounded();
+#if FAAM_MUXER_FRAGMENTED
+    test_claimed_fragment_samples_bounded();
+#endif
     test_request_size_limit();
     printf("libfaam contract tests passed.\n");
     return 0;
