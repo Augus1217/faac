@@ -313,7 +313,10 @@ int mp4_finish(void) {
    reset_write_state(), so mp4_open() doesn't wipe them if a caller sets
    them before the first open. A future multi-file/batch session reusing
    this muxer across encodes would need to re-add custom tags after each
-   mp4_close() -- they don't survive it. */
+   mp4_close() -- they don't survive it.
+
+   The named metadata is borrowed: the caller frees it after mp4_finish(),
+   and the next file may not set every field. */
 int mp4_close(void) {
     reset_write_state();
     for (uint32_t i = 0; i < g_mp4.customcnt; i++) {
@@ -322,10 +325,23 @@ int mp4_close(void) {
     }
     free(g_mp4.entries);
     g_mp4.entries = NULL;
+    g_mp4.num_metadata = 0;
     free(g_mp4.custom);
     g_mp4.custom = NULL;
     g_mp4.customcnt = 0;
     g_mp4.customcap = 0;
+    memset(g_mp4.tags, 0, sizeof(g_mp4.tags));
+    g_mp4.encoder = NULL;
+    g_mp4.language = NULL;
+    g_mp4.compilation = false;
+    g_mp4.trackno = 0;
+    g_mp4.ntracks = 0;
+    g_mp4.discno = 0;
+    g_mp4.ndiscs = 0;
+    g_mp4.cover.data = NULL;
+    g_mp4.cover.size = 0;
+    g_mp4.asc.data = NULL;
+    g_mp4.asc.size = 0;
     return 0;
 }
 
