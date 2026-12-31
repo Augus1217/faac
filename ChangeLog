@@ -1,116 +1,94 @@
-Unreleased
+3.2 (Dec 31, 2026)
 
 	[ norvad0000 ]
+	* A small crafted MP4 file can no longer make libfaam use gigabytes of
+	  memory or minutes of CPU time (GHSA-vr3r-hp3p-9h2p)
+	* faam demux no longer reads past the end of a video sample, or writes
+	  without end, on a crafted MP4 file (GHSA-w2g2-vqh8-7c9r)
 	* Editing tags or importing chapters no longer overwrites the audio of an
 	  MP4 file whose mdat has size 0
-	* libfaad built for fewer channels keeps the layout of a frame while it is
-	  mixed down. A crafted file could make it read out of bounds
-	* libfaad ignores the channels that a DRC set of an xHE-AAC file does not
-	  cover. A crafted file could make it write out of bounds with DRC on
+	* Crafted files can no longer make libfaad read out of bounds when built
+	  for fewer channels, or write out of bounds with the DRC of xHE-AAC on.
+	  This was in new code, so no release was affected
 
 	[ Bhavesh189 ]
 	* faac refuses several input files. Without -o it encoded only the first
 	  one and reported success
-	* faac no longer crashes with more than 32768 --tag options
+	* faac no longer crashes with more than 32768 --tag options, and its MP4
+	  writer clears the tags of a file when it is done
 
 	[ Maxim Paymushkin ]
 	* libfaad plays AAC with coupling channels right where a channel has bands
-	  without data. Mid/side stereo there came out at double level on the left
-	  and silent on the right, and a coupling channel could not fall silent
+	  without data. Mid/side stereo came out too loud on the left and silent
+	  on the right there
 	* libfaad holds the stereo image of HE-AAC v2 over frames without Parametric
-	  Stereo data. It played the changes of the frame before once more
-	* libfaad follows a change of the SBR limiter bands within an HE-AAC stream.
-	  It did so for xHE-AAC only
-	* libfaad starts a channel that a stream adds from silence. A stream that
-	  went from stereo to mono and back played the end of the old right channel
+	  Stereo data, and follows a change of the SBR limiter bands within an
+	  HE-AAC stream
+	* libfaad no longer plays the end of old audio in the right channel when a
+	  stream goes from stereo to mono and back
 
 	[ Nils Schimmelmann ]
-	* faac and libfaac encode 5.1.2, with two top front speakers, to MP4.
-	  libfaad decodes it, where it refused such files
-	* libfaac writes the DRC data after the audio of a frame. The Ittiam
-	  decoder (libxaac) lost sync and played nothing with it in front
-	* faac --drc measures the loudness of a file, where it assumed -23 LUFS
-	  and so made loud music far too loud in players that normalize. Input
-	  from a pipe now needs --drc-ref-level
-	* libfaac needs under 3 KiB of stack on an ESP32-S3, where it took up to
-	  10 KiB. That overflowed small tasks, such as the main one of ESP-IDF,
-	  and corrupted the heap. HE-AAC encodes faster, too
-	* libfaad reads the speaker heights that a program config element may hold.
-	  It swapped the front and top speakers of 5.1.2 signalled that way.
-	  faam keeps the heights when it muxes ADTS
-	* libfaad built for fewer channels than a stream has now plays it mixed
-	  down, where it refused the file. A stereo or mono build plays 5.1 and
-	  7.1 with --downmix, HE-AAC too. AAC-LC needs no buffers for every
-	  channel there. The new build option decoder-downmix=false leaves all
-	  downmixing out
-	* faad --adts refuses 5.1.2 and 6.1 with a channel configuration
-	  above 7, which ADTS cannot carry. It labelled them as 5.1 and 3.0.
-	  Quad, hexagonal and 6.0 keep their layout there, where they became
-	  4.0 and 5.1
-	* --drc no longer counts the LFE as loudness in 5.1 and 7.1. Loud bass
-	  there turned the other channels down, by up to about 9 dB
-	* HE-AAC blurs attacks less above the crossover. libfaac starts an SBR
-	  envelope at the attack, wherever in the frame it falls
-	* libfaad smooths the gains of the high band over time slots, as the
-	  standard asks for, instead of whole envelopes. HE-AAC streams that turn
-	  smoothing on sounded wrong there, often 1 to 3 dB too loud
-	* libfaad follows the standard for the phase between the channels of
-	  HE-AAC v2. Low tones came out with the wrong phase, and phase that
-	  stops now fades out
-	* libfaad recovers from lost and damaged HE-AAC frames, as they occur in
-	  radio reception. The treble no longer bursts out after a gap, and with
-	  Parametric Stereo a damaged frame no longer spoils all sound after it
-	* libfaad decodes HE-AAC with downsampled SBR, whose output stays at the
-	  sample rate of the core. It refused such files
-	* libfaad gives the topmost bands of some HE-AAC streams the right gain.
-	  They were wrong when the last SBR patch was too narrow to be used
-	* libfaad no longer takes the first part of some HE-AAC frames for an attack.
-	  This changes the sound above the crossover slightly
+	* xHE-AAC (USAC) decoding: libfaad and faad play mono to 7.1, normalize
+	  the loudness and apply MPEG-D DRC on request. This is on by default and
+	  more than doubles the size of libfaad; -Ddecoder-usac=false leaves it out,
+	  -Ddecoder-unidrc=false only the loudness and DRC part
+	* xHE-AAC (USAC) encoding, mono and stereo, with faac --profile xhe-aac or
+	  FAAC_OBJ_XHE_AAC. It is off by default and needs -Dencoder-usac=true.
+	  Mono speech at up to 32 kbit/s can use a speech mode, which FFmpeg 9.1
+	  does not decode. --drc writes MPEG-D DRC data
+	* 5.1.2 surround, with two top front speakers: faac and libfaac encode it
+	  to MP4 or raw frames (FAAC_LAYOUT_WAV_5_1_2), libfaad decodes it, and
+	  faam keeps the speaker heights when it muxes ADTS
+	* faad --drc-effect evens out loud and quiet parts for a purpose, such as
+	  night or noisy, in AAC and xHE-AAC files that carry DRC data
+	* Surround sounds better at the same bitrate, most of all at low ones: an
+	  attack in one group of channels no longer costs the others quality
+	* HE-AAC keeps attacks sharper in the treble
+	* Speech in ABR lands closer to the requested bitrate, where 16 kbit/s
+	  could come out as 24. The bits a pause saves go to the sound after it
+	* faac --drc measures the loudness of a file instead of assuming -23 LUFS,
+	  which made loud music far too loud in players that normalize. Input
+	  from a pipe now needs --drc-ref-level. Loud bass in the LFE no longer
+	  turns the other channels down, and the streams play in Ittiam's decoder
+	  (libxaac), which stayed silent
+	* CBR no longer writes near-silent HE-AAC v2 files at high bitrates. The
+	  bitrate is now limited to 144 kbit/s at 48 kHz
+	* Loud attacks in 7.1 at a very high -q no longer end the encode with an
+	  error
+	* libfaad recovers from lost and damaged HE-AAC frames, as in radio
+	  reception, without bursts of treble. With Parametric Stereo, a damaged
+	  frame no longer spoils all sound after it
+	* libfaad plays the treble of HE-AAC from some other encoders at the right
+	  level, where it was often 1 to 3 dB too loud, and low tones of HE-AAC v2
+	  with the right phase between the channels
+	* libfaad decodes HE-AAC with downsampled SBR, which it refused
 	* faad decodes MP4 files that start as mono HE-AAC and turn stereo within
-	  the first 128 frames. It stopped with an error when writing WAV
+	  the first 128 frames, where writing WAV stopped with an error
 	* faad plays MP4 files that FFmpeg joined or looped in full. It cut off the
 	  end, or stopped with an error when one packet was longer
-	* faad plays mono HE-AAC radio from a pipe sooner. It waited 40 frames,
-	  about 2 seconds, in case the stream turned out to be stereo. libfaad
-	  reports the first SBR header as FAAD_STREAM_SBR_HEADER
-	* faac, faad and faam load the system's locale only when a tag has to be
-	  converted, which saves up to about half a megabyte of memory on Linux
-	* libfaac needs less memory. A stereo encoder at 48 kHz takes 66 instead
-	  of 90 KiB for AAC-LC and 80 instead of 141 KiB for HE-AAC. With
-	  encoder-ps, HE-AAC v1 takes 80 and HE-AAC v2 82 KiB, where both took
-	  183
-	* Surround sounds better at the same bitrate. An attack in one group of
-	  channels no longer makes libfaac code the others in short blocks
-	* CBR and a peak bitrate encode speech with a quarter to 40% fewer
-	  instructions, as frames that turn out too large take fewer passes.
-	  Music gains about 5% in CBR at 256 kbit/s
-	* CBR no longer exceeds the decoder's buffer by a few bits in rare frames
-	* CBR no longer writes near-silent HE-AAC v2 files at high bitrates. The
-	  limit is now that of one channel, 144 kbit/s at 48 kHz
+	* faad starts to play mono HE-AAC radio from a pipe after typically less
+	  than a second instead of two. libfaad reports the first SBR header as
+	  FAAD_STREAM_SBR_HEADER
+	* faad --adts keeps the layout of quad, hexagonal and 6.0, which it
+	  labelled as 4.0 and 5.1. It refuses 5.1.2 and 6.1 with a channel
+	  configuration above 7, which ADTS cannot carry
 	* faam edits the tags of an MP4 file that was cut short without breaking
 	  the audio that is left
-	* Loud attacks in 7.1 at a very high VBR quality no longer end the encode
-	  with an error
-	* The lookup tables of libfaad take 9 KB less static RAM, and those of
-	  libfaac 2 KB less
-	* The build option const-tables stores the lookup tables of libfaac and
-	  libfaad as constant data, for microcontrollers with little RAM. libfaad
-	  then takes 32 to 60 KB less static RAM and 18 to 38 KB more flash,
-	  libfaac 19 KB less and 18 KB more. It is off by default (thanks Mike
-	  Cui)
-	* Speech in ABR lands closer to the requested bitrate, where low rates
-	  took up to half more and higher ones less. The bits a pause saves now
-	  go to the sound after it
-	* libfaac encodes HE-AAC v2 in about 30% less time on an ESP32-S3
-	* faac and libfaac encode xHE-AAC (USAC), mono and stereo, with
-	  --profile xhe-aac when built with -Dencoder-usac=true, off by default.
-	  Low-rate mono speech gets a speech mode. --drc writes MPEG-D DRC gains
-	  with the loudness and the peak, which libfaac takes as sample_peak;
-	  -Dencoder-unidrc=false leaves them out
-	* libfaad decodes xHE-AAC (USAC); -Ddecoder-usac=false leaves it out
-	* libfaad normalizes the loudness of xHE-AAC streams and applies their
-	  DRC gains on request; faad --drc-effect turns compression on for a
-	  purpose, such as night, for AAC too. -Ddecoder-unidrc=false leaves it out
+	* libfaac needs less heap: for stereo at 48 kHz, 66 instead of 90 KiB in
+	  AAC-LC, 80 instead of 141 KiB in HE-AAC v1 and 82 instead of 183 KiB in
+	  HE-AAC v2. On an ESP32-S3 it needs under 3 KiB of stack, where up to
+	  10 KiB overflowed small tasks and corrupted the heap
+	* libfaac encodes low-rate speech in CBR or with --cap-rate in a quarter to
+	  40% fewer instructions, and HE-AAC v2 in about 30% less time on an
+	  ESP32-S3
+	* faac, faad and faam take up to half a megabyte less memory on Linux, as
+	  they load the system's locale only when a tag has to be converted
+	* The build option const-tables, off by default, keeps the lookup tables in
+	  flash. It saves 32 to 60 KB of static RAM in libfaad and about 20 KB in
+	  libfaac, for about as much flash (thanks Mike Cui). Without it, the
+	  tables take 9 KB less static RAM in libfaad and 2 KB less in libfaac
+	* libfaad built for stereo or mono plays 5.1 and 7.1 with --downmix, where
+	  it refused them. -Ddecoder-downmix=false leaves all downmixing out
 
 3.1.2 (Dec 24, 2026)
 
