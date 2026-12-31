@@ -4,8 +4,8 @@ FAAC is an LGPL-licensed, dependency-free AAC encoder and decoder suite with a r
 
 ## Key Features
 
-- **Codecs:** MPEG-4 AAC-LC, HE-AAC v1 (SBR), HE-AAC v2 (PS), and xHE-AAC (USAC) encoding and decoding. HE-AAC v2 and xHE-AAC encoding are build options.
-- **Formats:** 8 kHz to 96 kHz sample rates, mono up to 7.1 and 5.1.2 surround.
+- **Codecs:** MPEG-4 AAC-LC, HE-AAC v1 (SBR), HE-AAC v2 (PS), and xHE-AAC (USAC) encoding and decoding.
+- **Formats:** 8 kHz to 96 kHz sample rates, mono up to 7.1 surround.
 - **Rate control:** VBR, ABR, and CBR.
 - **Embedded-ready:** No external dependencies; compile-time feature gating keeps binaries small.
 - **Libraries:** `libfaac` (encoder), `libfaad` (decoder), `libfaar` (resampler), `libfaam` (MP4 muxer/demuxer).
